@@ -3,6 +3,7 @@
 Examples below will use the following imports:
 ```scala
 import volk.discord.Discord
+import volk.discord.Discord.EventProcessor
 import volk.discord.bot.{Command, CreateMessage, SetPresence, SimpleMessage}
 import volk.discord.gateway.DiscordBotConfig
 import volk.discord.gateway.Intent._
@@ -20,11 +21,17 @@ val config: DiscordBotConfig = DiscordBotConfig(
 )
 ```
 
-I will also define a function that will be handling a simple MessageCreate gateway event (you can define your own if you'd like):
+## Defining an event processing function
+
+Any discord4s bot variation requires you to specify the logic for processing discord's gateway events. In short, these are events that discord sends to your bot when something happens. This could be user messages, username updates, servers adding your bot, etc.
+
+The signature of an event processing function is `EventProcessor[F[_]]`, which is an alias for `PartialFunction[Event, F[List[Command]]]`. Because it is a partial function, you don't have to write a processor for every single event and you can also write different processor in different packages, chaining them with `.orElse()`.
+
+Here is an example of a processor function that just echoes every message that a user sent:
 ```scala
 import cats.effect.IO
 
-def processMessage: PartialFunction[Event, IO[List[Command]]] = {
+def processMessage: EventProcessor[IO] = {
   case MessageCreate(message) if !message.author.isBot =>
     IO.pure(
       CreateMessage(
@@ -35,7 +42,13 @@ def processMessage: PartialFunction[Event, IO[List[Command]]] = {
 }
 ```
 
-As you might have noticed, I'll be using the cats-effect IO, but the functions of discord4s take any F[_] that has cats-effect's type classes implemented. So, if your effect library has interop with cats-effect, then you can use it instead.
+There are a couple of things to note
+
+First is that the returned value is wrapped in an F[_] of some kind (in this case, a `cats.effect.IO`). This is done so that you could do impure actions, like query a database or write to a file. In the future, you will also be able to use the bot to do some querying from discord's api as well.
+
+Secondly, the returned value is a list of commands, not just one of them. This is simply because some events might generate multiple commands, like when a server adds you you might want to both send a message to it's `#general` as well as add to the amount of servers you're in in your bot's status.
+
+I'll be using the above function in the rest of the examples. Note that although I will be using cats-effect's IO, the functions of discord4s take any F[_] that has cats-effect's type classes implemented. So, if your effect library has interop with cats-effect, then you can use that library effect monad instead.
 
 
 ## Simple "Respond-to-events' bot
@@ -86,4 +99,4 @@ The above app does the same thing that the Simple bot before it did, but also af
 
 discord4s is built using cats-effect resources, so as long as your choice of effect library handles stopping effects/releasing resources properly then simply sending a stopping signal like SIGINT (ctrl+c in the terminal the bot's process is running in) should properly release the bot and tell discord it is now offline.
 
-A note of warning - things like [`sbt run`](https://typelevel.org/cats-effect/docs/2.x/datatypes/ioapp#cancelation-and-safe-resource-release) can complicate the process of releasing resources.
+A note of warning - things like `sbt run` [can complicate the process of releasing resources](https://typelevel.org/cats-effect/docs/2.x/datatypes/ioapp#cancelation-and-safe-resource-release).
